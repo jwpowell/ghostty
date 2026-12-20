@@ -3400,17 +3400,14 @@ pub fn scrollCallback(
         const yoff_adjusted: f64 = if (scroll_mods.precision)
             yoff * self.config.mouse_scroll_multiplier.precision
         else yoff_adjusted: {
-            // Round out the yoff to an absolute minimum of 1. macos tries to
-            // simulate precision scrolling with non precision events by
-            // ramping up the magnitude of the offsets as it detects faster
-            // scrolling. Single click (very slow) scrolls are reported with a
-            // magnitude of 0.1 which would normally require a few clicks
-            // before we register an actual scroll event (depending on cell
-            // height and the mouse_scroll_multiplier setting).
-            const yoff_max: f64 = if (yoff > 0)
-                @max(yoff, 1)
+            // Only clamp to a minimum magnitude of 1 on macOS, which
+            // reports slow single clicks as ~0.1. Elsewhere (e.g. GTK with
+            // hi-res wheels) fractional values are real and coalesced
+            // events must add up proportionally.
+            const yoff_max: f64 = if (comptime builtin.target.os.tag.isDarwin())
+                (if (yoff > 0) @max(yoff, 1) else @min(yoff, -1))
             else
-                @min(yoff, -1);
+                yoff;
 
             break :yoff_adjusted yoff_max * cell_size * self.config.mouse_scroll_multiplier.discrete;
         };
@@ -3432,10 +3429,10 @@ pub fn scrollCallback(
         // We scroll by the number of rows in the offset and save the remainder
         const amount = poff / cell_size;
         assert(@abs(amount) >= 1);
-        self.mouse.pending_scroll_y = poff - (amount * cell_size);
 
         // Round towards zero.
         const delta: isize = @intFromFloat(@trunc(amount));
+        self.mouse.pending_scroll_y = poff - (@as(f64, @floatFromInt(delta)) * cell_size);
         assert(@abs(delta) >= 1);
 
         break :y .{ .delta = delta };
@@ -3457,8 +3454,8 @@ pub fn scrollCallback(
 
         const amount = poff / cell_size;
         assert(@abs(amount) >= 1);
-        self.mouse.pending_scroll_x = poff - (amount * cell_size);
         const delta: isize = @intFromFloat(@trunc(amount));
+        self.mouse.pending_scroll_x = poff - (@as(f64, @floatFromInt(delta)) * cell_size);
         assert(@abs(delta) >= 1);
         break :x .{ .delta = delta };
     };
